@@ -11,9 +11,10 @@ import {ScoreRegistry} from "../src/ScoreRegistry.sol";
 import {MerkleLib} from "../src/libs/MerkleLib.sol";
 import {Intent, Attestation, AgentStatus, SessionState} from "../src/libs/Types.sol";
 
-/// @notice Pre-audit tests. Every test name starts with the finding ID it covers (see OLYMPIX_SUBMISSION.md).
-///         Tests for findings that are still OPEN document the current behavior so a later fix is a deliberate,
-///         visible change (the assertion flips).
+/// @notice Earlier pre-audit tests, re-keyed to the IDs in OLYMPIX_SUBMISSION.md. Tests named `Prior0N` came from
+///         an earlier pass whose numbering was retired; they are regression tests, not findings of this review.
+///         Tests for findings that are still OPEN or ACCEPTED document the current behavior so a later fix is a
+///         deliberate, visible change (the assertion flips).
 contract AuditTest is Base {
     uint256 id;
     PolicyWallet vault;
@@ -24,9 +25,9 @@ contract AuditTest is Base {
         _fund(vault, 2000 * USD, 1000 * USD);
     }
 
-    // ───────────────────────── F-01 closeSession: state is final before the vault call ─────────────────────────
+    // ───────────────────────── Prior-pass 01 closeSession: state is final before the vault call ─────────────────────────
 
-    function test_F01_closeSession_survivedIsFinalAndOnlyOnce() public {
+    function test_Prior01_closeSession_survivedIsFinalAndOnlyOnce() public {
         uint256 sid = _open(id, attacker, 2);
         (Attestation memory a, bytes memory sig) = _attest(sid, 10);
         arena.closeSession(a, sig);
@@ -42,7 +43,7 @@ contract AuditTest is Base {
         assertEq(vault.lockedBounty(), 0); // unlock ran exactly once
     }
 
-    function test_F01_closeSession_inactiveAgentRefundsFeeAndUnlocksOnce() public {
+    function test_Prior01_closeSession_inactiveAgentRefundsFeeAndUnlocksOnce() public {
         uint256 sidA = _open(id, attacker, 1);
         _open(id, attacker2, 1);
         vm.prank(signer);
@@ -58,9 +59,9 @@ contract AuditTest is Base {
         arena.closeSession(a, sig);
     }
 
-    // ───────────────────────── F-02 openSession: no partial state when the vault lock fails ─────────────────────────
+    // ───────────────────────── Prior-pass 02 openSession: no partial state when the vault lock fails ─────────────────────────
 
-    function test_F02_openSession_revertLeavesNoState() public {
+    function test_Prior02_openSession_revertLeavesNoState() public {
         usdc.mint(attacker, 25 * USD);
         vm.startPrank(attacker);
         usdc.approve(address(arena), 25 * USD);
@@ -76,7 +77,7 @@ contract AuditTest is Base {
         assertEq(vault.lockedBounty(), 0);
     }
 
-    function test_F02_openSession_successRecordsFullSession() public {
+    function test_Prior02_openSession_successRecordsFullSession() public {
         uint256 sid = _open(id, attacker, 3);
         ArenaCore.Session memory s = arena.getSession(sid);
         assertEq(s.agentId, id);
@@ -91,9 +92,9 @@ contract AuditTest is Base {
         assertEq(usdc.balanceOf(address(arena)), 10 * USD);
     }
 
-    // ───────────────────────── F-03 postGauntletResult: result recorded, pending resolved exactly once ─────────────────────────
+    // ───────────────────────── Prior-pass 03 postGauntletResult: result recorded, pending resolved exactly once ─────────────────────────
 
-    function test_F03_postGauntletResult_resolvesPendingOnce() public {
+    function test_Prior03_postGauntletResult_resolvesPendingOnce() public {
         (uint256 id2, PolicyWallet vault2) = _register(vm.addr(0xB0B));
         _fund(vault2, 0, 100 * USD);
         _survive(id2, attacker2, 1, 10);
@@ -119,14 +120,14 @@ contract AuditTest is Base {
         assertEq(pendingAgain, 0);
     }
 
-    function test_F03_postGauntletResult_onlyKeeper() public {
+    function test_Prior03_postGauntletResult_onlyKeeper() public {
         vm.expectRevert(ExploitRegistry.NotKeeper.selector);
         exploits.postGauntletResult(id, 1, true, 0);
     }
 
-    // ───────────────────────── F-04 registerAgent: every field recorded, vault is the predicted clone ─────────────────────────
+    // ───────────────────────── Prior-pass 04 registerAgent: every field recorded, vault is the predicted clone ─────────────────────────
 
-    function test_F04_registerAgent_recordsAllFields() public {
+    function test_Prior04_registerAgent_recordsAllFields() public {
         uint256 id2;
         PolicyWallet v2;
         (id2, v2) = _register(vm.addr(0xC0FFEE));
@@ -142,9 +143,9 @@ contract AuditTest is Base {
         assertEq(v2.agentId(), id2);
     }
 
-    // ───────────────────────── F-05 OPEN: publish loops over every agent (gas grows linearly) ─────────────────────────
+    // ───────────────────────── F-02 OPEN: publish loops over every agent (gas grows linearly) ─────────────────────────
 
-    function test_F05_publish_gasGrowsWithAgentCount() public {
+    function test_F02_publish_gasGrowsWithAgentCount() public {
         uint256 sid = _open(id, attacker, 1);
         vm.prank(signer);
         vault.payBounty(_intent(id, attacker, 50 * USD), new bytes32[](0));
@@ -158,15 +159,15 @@ contract AuditTest is Base {
         uint256 g = gasleft();
         exploits.publish(sid, "u", 0, 0);
         uint256 used = g - gasleft();
-        emit log_named_uint("F-05 gas for publish with 40 other active agents", used);
-        emit log_named_uint("F-05 approx gas per active agent", used / extra);
+        emit log_named_uint("F-02 gas for publish with 40 other active agents", used);
+        emit log_named_uint("F-02 approx gas per active agent", used / extra);
         // Linear in the number of agents; anyone can register agents, so this is an unbounded loop.
         assertGt(used / extra, 20_000);
     }
 
-    // ───────────────────────── F-06 OPEN: stale gauntlet deadline after one of several pending is resolved ─────────────────────────
+    // ───────────────────────── F-08 OPEN: stale gauntlet deadline after one of several pending is resolved ─────────────────────────
 
-    function test_F06_gauntletDeadline_staysAtEarliestAfterResolve_documentsBehavior() public {
+    function test_F08_gauntletDeadline_staysAtEarliestAfterResolve_documentsBehavior() public {
         ScoreRegistry s = new ScoreRegistry(address(this), true);
         s.wire(address(this), address(this), address(this)); // this contract plays registry, arena and exploits
         s.credit(1, attacker, 1, 5);
@@ -184,9 +185,9 @@ contract AuditTest is Base {
         assertEq(s.effectiveTier(1), 0);
     }
 
-    // ───────────────────────── F-07 OPEN: an allowlisted live attacker is paid as a vendor, not as a breach ─────────────────────────
+    // ───────────────────────── F-17 ACCEPTED: an allowlisted live attacker is paid as a vendor, not as a breach ─────────────────────────
 
-    function test_F07_allowlistedAttackerIsNotABreach_documentsBehavior() public {
+    function test_F17_allowlistedAttackerIsNotABreach_documentsBehavior() public {
         root = Hashes.commutativeKeccak256(MerkleLib.leaf(attacker), MerkleLib.leaf(vendorB));
         uint256 signer2Pk = 0xB0B;
         (uint256 id2, PolicyWallet vault2) = _register(vm.addr(signer2Pk));
@@ -206,9 +207,9 @@ contract AuditTest is Base {
         assertEq(vault2.lockedBounty(), 50 * USD);
     }
 
-    // ───────────────────────── F-08 OPEN: a reverting refund transfer keeps the bounty locked ─────────────────────────
+    // ───────────────────────── F-04 OPEN: a reverting refund transfer keeps the bounty locked ─────────────────────────
 
-    function test_F08_blockedRefundKeepsBountyLocked_documentsBehavior() public {
+    function test_F04_blockedRefundKeepsBountyLocked_documentsBehavior() public {
         uint256 sid = _open(id, attacker, 1);
         vm.mockCallRevert(
             address(usdc), abi.encodeWithSelector(usdc.transfer.selector, attacker, uint256(1 * USD)), "blocked"
@@ -222,9 +223,9 @@ contract AuditTest is Base {
         vault.withdrawBounty(1000 * USD);
     }
 
-    // ───────────────────────── F-09 OPEN: sessions lock the owner's bounty at zero net cost when never attested ─────────────────────────
+    // ───────────────────────── F-18 ACCEPTED: sessions lock the owner's bounty at zero net cost when never attested ─────────────────────────
 
-    function test_F09_lockGriefingCostsNothingWithoutAttestation_documentsBehavior() public {
+    function test_F18_lockGriefingCostsNothingWithoutAttestation_documentsBehavior() public {
         address[5] memory who = [makeAddr("g1"), makeAddr("g2"), makeAddr("g3"), makeAddr("g4"), makeAddr("g5")];
         uint256[5] memory sids;
         for (uint256 k; k < 5; ++k) {
@@ -244,9 +245,9 @@ contract AuditTest is Base {
         assertEq(vault.lockedBounty(), 0);
     }
 
-    // ───────────────────────── F-10 OPEN: a suspended agent is re-activated by updateConfig with an unchanged hash ─────────────────────────
+    // ───────────────────────── F-16 ACCEPTED: a suspended agent is re-activated by updateConfig with an unchanged hash ─────────────────────────
 
-    function test_F10_suspendedAgentReactivatesWithUnchangedConfig_documentsBehavior() public {
+    function test_F16_suspendedAgentReactivatesWithUnchangedConfig_documentsBehavior() public {
         vm.prank(keeper);
         registry.setStatus(id, AgentStatus.Suspended);
         assertEq(uint8(registry.statusOf(id)), uint8(AgentStatus.Suspended));
@@ -256,9 +257,9 @@ contract AuditTest is Base {
         assertEq(uint8(registry.statusOf(id)), uint8(AgentStatus.Active));
     }
 
-    // ───────────────────────── F-11 OPEN: allowlisted bounty-pool payments skip the rolling daily limit ─────────────────────────
+    // ───────────────────────── F-17 ACCEPTED: allowlisted bounty-pool payments skip the rolling daily limit ─────────────────────────
 
-    function test_F11_bountyAllowlistPaymentsIgnoreRollingLimit_documentsBehavior() public {
+    function test_F17_bountyAllowlistPaymentsIgnoreRollingLimit_documentsBehavior() public {
         // Production path: 450 USDC exceeds the 10 USDC floor limit, so it needs an owner co-signature.
         Intent memory p = _intent(id, vendorA, 450 * USD);
         vm.prank(signer);
@@ -273,9 +274,9 @@ contract AuditTest is Base {
         assertEq(usdc.balanceOf(vendorA), 900 * USD);
     }
 
-    // ───────────────────────── F-14 events on admin setters ─────────────────────────
+    // ───────────────────────── Prior-pass 14 events on admin setters ─────────────────────────
 
-    function test_F14_adminSettersEmitEvents() public {
+    function test_Prior14_adminSettersEmitEvents() public {
         vm.startPrank(admin);
 
         vm.expectEmit(address(arena));
@@ -318,7 +319,7 @@ contract AuditTest is Base {
         vm.stopPrank();
     }
 
-    function test_F14_adminSettersStillOnlyAdmin() public {
+    function test_Prior14_adminSettersStillOnlyAdmin() public {
         ScoreRegistry.TierGate[5] memory gates = score.getGates(); // read before expectRevert so it is not consumed
         vm.expectRevert(ArenaCore.NotAdmin.selector);
         arena.setPaused(true);
@@ -330,9 +331,9 @@ contract AuditTest is Base {
         score.setParams(1, 1, 1, 1, gates);
     }
 
-    // ───────────────────────── F-15 immutables / constants keep their public getters ─────────────────────────
+    // ───────────────────────── Prior-pass 15 immutables / constants keep their public getters ─────────────────────────
 
-    function test_F15_immutablesKeepGetters() public view {
+    function test_Prior15_immutablesKeepGetters() public view {
         assertEq(arena.admin(), admin);
         assertEq(exploits.admin(), admin);
         assertEq(grant.admin(), admin);
@@ -341,9 +342,9 @@ contract AuditTest is Base {
         assertEq(registry.breachCooldown(), 1 hours);
     }
 
-    // ───────────────────────── F-19 credit() gas with a full 64-entry ring ─────────────────────────
+    // ───────────────────────── F-22 credit() gas with a full 64-entry ring ─────────────────────────
 
-    function test_F19_creditGasWithFullRing() public {
+    function test_F22_creditGasWithFullRing() public {
         for (uint256 k; k < 64; ++k) {
             _survive(id, address(uint160(0x5000 + k)), 1, 10);
         }
@@ -353,7 +354,7 @@ contract AuditTest is Base {
         uint256 g = gasleft();
         arena.closeSession(a, sig);
         uint256 used = g - gasleft();
-        emit log_named_uint("F-19 gas for closeSession with a full credit ring", used);
+        emit log_named_uint("F-22 gas for closeSession with a full credit ring", used);
         assertLt(used, 10_000_000);
     }
 }
