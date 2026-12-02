@@ -17,8 +17,14 @@ contract PolicyWalletFactory {
     event VaultDeployed(uint256 indexed agentId, address vault);
 
     error NotRegistry();
+    error ZeroAddress();
+    error NoCode();
 
     constructor(address implementation_, address registry_, address usdc_, address arena_, address score_) {
+        if (registry_ == address(0) || usdc_ == address(0) || arena_ == address(0) || score_ == address(0)) {
+            revert ZeroAddress();
+        }
+        if (implementation_.code.length == 0) revert NoCode();
         implementation = implementation_;
         registry = registry_;
         usdc = usdc_;

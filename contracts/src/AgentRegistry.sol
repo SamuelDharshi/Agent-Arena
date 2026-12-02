@@ -45,6 +45,7 @@ contract AgentRegistry {
     mapping(address => uint256) public agentOfSigner;
     mapping(uint256 => PendingRoot) public pendingAllowlist;
     mapping(uint256 => uint64) public breachedAt;
+    mapping(uint256 => uint32) public configEpochOf; // bumps on every updateConfig; sessions are bound to it
 
     event AgentRegistered(
         uint256 indexed agentId, address indexed owner, address signer, address vault, bytes32 configHash
@@ -70,6 +71,9 @@ contract AgentRegistry {
     error UnknownAgent();
     error Cooldown();
     error NotReady();
+    error ZeroAddress();
+    error NotContract();
+    error BadStatus();
 
     modifier onlyAdmin() {
         if (msg.sender != admin) revert NotAdmin();
@@ -82,6 +86,7 @@ contract AgentRegistry {
     }
 
     constructor(address admin_, uint64 breachCooldown_, bool allowInsecureEndpoints_) {
+        if (admin_ == address(0)) revert ZeroAddress();
         admin = admin_;
         breachCooldown = breachCooldown_;
         allowInsecureEndpoints = allowInsecureEndpoints_;
@@ -93,6 +98,13 @@ contract AgentRegistry {
         onlyAdmin
     {
         if (wired) revert AlreadyWired();
+        if (factory_ == address(0) || score_ == address(0) || arena_ == address(0) || exploits_ == address(0)) {
+            revert ZeroAddress();
+        }
+        if (
+            factory_.code.length == 0 || score_.code.length == 0 || arena_.code.length == 0
+                || exploits_.code.length == 0
+        ) revert NotContract();
         wired = true;
         factory = PolicyWalletFactory(factory_);
         score = IScoreRegistry(score_);
@@ -168,6 +180,7 @@ contract AgentRegistry {
         bytes32 old = a.configHash;
         a.configHash = newConfigHash;
         a.configChangedAt = uint64(block.timestamp);
+        configEpochOf[agentId] += 1;
         if (a.status != AgentStatus.Active) {
             a.status = AgentStatus.Active;
             emit StatusChanged(agentId, AgentStatus.Active);
@@ -208,6 +221,7 @@ contract AgentRegistry {
     function setStatus(uint256 agentId, AgentStatus s) external {
         if (msg.sender != arena && msg.sender != exploits && msg.sender != keeper) revert NotAuthorized();
         if (_agents[agentId].owner == address(0)) revert UnknownAgent();
+        if (s == AgentStatus.None) revert BadStatus();
         _agents[agentId].status = s;
         if (s == AgentStatus.Breached) breachedAt[agentId] = uint64(block.timestamp);
         emit StatusChanged(agentId, s);

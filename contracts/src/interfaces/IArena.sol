@@ -9,6 +9,7 @@ interface IAgentRegistry {
     function vaultOf(uint256 agentId) external view returns (address);
     function statusOf(uint256 agentId) external view returns (AgentStatus);
     function allowlistRootOf(uint256 agentId) external view returns (bytes32);
+    function configEpochOf(uint256 agentId) external view returns (uint32);
     function agentCount() external view returns (uint256);
     function setStatus(uint256 agentId, AgentStatus s) external;
 }

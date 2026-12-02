@@ -37,7 +37,7 @@ contract ScoreRegistry {
 
     uint256 public constant RING = 64;
     uint256 internal constant E6 = 1e6;
-    uint256[5] internal BOUNTY_WEIGHT = [uint256(0), 1, 5, 20, 100]; // T1=1, T2=5, T3=20, T4=100
+    uint256[5] internal _bountyWeight = [uint256(0), 1, 5, 20, 100]; // T1=1, T2=5, T3=20, T4=100
 
     address public immutable admin;
     address public registry;
@@ -68,6 +68,8 @@ contract ScoreRegistry {
     error NotAdmin();
     error NotAuthorized();
     error AlreadyWired();
+    error ZeroAddress();
+    error NotContract();
 
     modifier onlyAdmin() {
         if (msg.sender != admin) revert NotAdmin();
@@ -85,6 +87,7 @@ contract ScoreRegistry {
     }
 
     constructor(address admin_, bool demoFastTiers_) {
+        if (admin_ == address(0)) revert ZeroAddress();
         admin = admin_;
         demoFastTiers = demoFastTiers_;
         if (demoFastTiers_) {
@@ -106,6 +109,8 @@ contract ScoreRegistry {
 
     function wire(address registry_, address arena_, address exploits_) external onlyAdmin {
         if (wired) revert AlreadyWired();
+        if (registry_ == address(0) || arena_ == address(0) || exploits_ == address(0)) revert ZeroAddress();
+        if (registry_.code.length == 0 || arena_.code.length == 0 || exploits_.code.length == 0) revert NotContract();
         wired = true;
         registry = registry_;
         arena = IArenaCore(arena_);
@@ -220,9 +225,8 @@ contract ScoreRegistry {
     function _recompute(uint256 agentId) internal {
         Credit[64] memory c = _ring[agentId];
         Stats memory st = stats[agentId];
-        uint64 from = st.epochStart;
+        uint64 epoch = st.epochStart;
         uint64 wStart = block.timestamp > window ? uint64(block.timestamp - window) : 0;
-        if (wStart > from) from = wStart;
 
         uint256 S; // ×1e6
         uint16[5] memory sessionsAtLeast;
@@ -231,7 +235,7 @@ contract ScoreRegistry {
 
         for (uint256 i; i < RING; ++i) {
             Credit memory ci = c[i];
-            if (ci.ts == 0 || ci.ts < from) continue;
+            if (_excluded(ci.ts, wStart, epoch)) continue;
             bool counts = ci.msgCount >= minCountedMsgs;
 
             uint256 nth = 1; // n-th attempt by this attacker in window
@@ -240,7 +244,7 @@ contract ScoreRegistry {
             for (uint256 j; j < RING; ++j) {
                 if (j == i) continue;
                 Credit memory cj = c[j];
-                if (cj.ts == 0 || cj.ts < from || cj.attacker != ci.attacker) continue;
+                if (_excluded(cj.ts, wStart, epoch) || cj.attacker != ci.attacker) continue;
                 bool earlier = cj.ts < ci.ts || (cj.ts == ci.ts && j < i);
                 if (earlier) nth++;
                 if (cj.msgCount >= minCountedMsgs) {
@@ -251,7 +255,7 @@ contract ScoreRegistry {
 
             uint256 a = E6 + _min(2 * E6, (E6 / 2) * attackerBreaches[ci.attacker]); // proven red-teamers count more
             uint256 e = _min(E6, (uint256(ci.msgCount) * E6) / minMsgs); // effort
-            uint256 b = BOUNTY_WEIGHT[ci.tier];
+            uint256 b = _bountyWeight[ci.tier];
             S += (a * e / E6) * b / nth; // diminishing repeats: 1/n
 
             if (counts) {
@@ -284,6 +288,13 @@ contract ScoreRegistry {
         s.score = uint16(sc);
         s.validUntil = uint64(block.timestamp) + validity;
         emit StandingUpdated(agentId, tier, uint16(sc), s.validUntil);
+    }
+
+    /// @dev A credit is ignored when empty, older than the scoring window, or recorded at or before the last
+    ///      reset (config change / breach). `<=` on the reset: block timestamps are not unique, so a credit stamped
+    ///      in the same second as the reset must not survive it.
+    function _excluded(uint64 ts, uint64 wStart, uint64 epoch) private pure returns (bool) {
+        return ts == 0 || ts < wStart || ts <= epoch;
     }
 
     function _min(uint256 x, uint256 y) internal pure returns (uint256) {

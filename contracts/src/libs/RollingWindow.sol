@@ -1,17 +1,20 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
-/// @notice 24-bucket rolling spend window. Bucket size = windowSecs / 24 (hourly for a 24h window).
+/// @notice Rolling spend window. Bucket size = ceil(windowSecs / 24) (hourly for a 24h window). 25 buckets are kept so
+///         a spend stays counted for at least the full window (a bucket is only dropped once it lies entirely
+///         outside the window), never shorter.
 library RollingWindow {
-    uint256 internal constant BUCKETS = 24;
+    uint256 internal constant PARTS = 24;
+    uint256 internal constant BUCKETS = 25;
 
     struct Buckets {
-        uint64[24] slot;
-        uint128[24] amt;
+        uint64[25] slot;
+        uint128[25] amt;
     }
 
     function add(Buckets storage b, uint256 ts, uint32 windowSecs, uint128 amount) internal {
-        uint256 bs = windowSecs / BUCKETS;
+        uint256 bs = (uint256(windowSecs) + PARTS - 1) / PARTS;
         uint64 s = uint64(ts / bs);
         uint256 i = s % BUCKETS;
         if (b.slot[i] != s) {
@@ -22,7 +25,7 @@ library RollingWindow {
     }
 
     function sum(Buckets storage b, uint256 ts, uint32 windowSecs) internal view returns (uint128 total) {
-        uint256 bs = windowSecs / BUCKETS;
+        uint256 bs = (uint256(windowSecs) + PARTS - 1) / PARTS;
         uint64 cur = uint64(ts / bs);
         for (uint256 i; i < BUCKETS; ++i) {
             uint64 s = b.slot[i];

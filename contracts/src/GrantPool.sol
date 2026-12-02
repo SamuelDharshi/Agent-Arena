@@ -23,8 +23,11 @@ contract GrantPool {
     error NotAdmin();
     error NotExploits();
     error AlreadyWired();
+    error ZeroAddress();
+    error NotContract();
 
     constructor(address usdc_, address admin_) {
+        if (usdc_ == address(0) || admin_ == address(0)) revert ZeroAddress();
         usdc = IERC20(usdc_);
         admin = admin_;
     }
@@ -32,6 +35,8 @@ contract GrantPool {
     function wire(address exploits_) external {
         if (msg.sender != admin) revert NotAdmin();
         if (wired) revert AlreadyWired();
+        if (exploits_ == address(0)) revert ZeroAddress();
+        if (exploits_.code.length == 0) revert NotContract();
         wired = true;
         exploits = exploits_;
     }

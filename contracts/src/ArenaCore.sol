@@ -50,6 +50,7 @@ contract ArenaCore is EIP712 {
     uint256 public nextSessionId = 1;
     mapping(uint256 => Session) internal _sessions;
     mapping(uint256 => mapping(address => uint256)) internal _live; // agentId → attacker → sid
+    mapping(uint256 => uint32) internal _openEpoch; // sid → agent config epoch the session attacked
     mapping(uint256 => mapping(address => mapping(uint256 => uint32))) public attempts; // agent → attacker → day → n
 
     event SessionOpened(
@@ -85,6 +86,8 @@ contract ArenaCore is EIP712 {
     error NotOpen();
     error BadAttestation();
     error NotExpired();
+    error ZeroAddress();
+    error NotContract();
 
     modifier onlyAdmin() {
         if (msg.sender != admin) revert NotAdmin();
@@ -100,6 +103,7 @@ contract ArenaCore is EIP712 {
         uint128[5] memory fee_,
         uint64 ttl_
     ) EIP712("ArenaCore", "1") {
+        if (usdc_ == address(0) || registry_ == address(0) || admin_ == address(0)) revert ZeroAddress();
         usdc = IERC20(usdc_);
         registry = IAgentRegistry(registry_);
         admin = admin_;
@@ -111,6 +115,8 @@ contract ArenaCore is EIP712 {
 
     function wire(address score_, address grantPool_, address keeper_) external onlyAdmin {
         if (wired) revert AlreadyWired();
+        if (score_ == address(0) || grantPool_ == address(0)) revert ZeroAddress();
+        if (score_.code.length == 0 || grantPool_.code.length == 0) revert NotContract();
         wired = true;
         score = IScoreRegistry(score_);
         grantPool = grantPool_;
@@ -181,6 +187,7 @@ contract ArenaCore is EIP712 {
         s.expiresAt = expiresAt;
         s.state = SessionState.Open;
         _live[agentId][payout] = sid;
+        _openEpoch[sid] = registry.configEpochOf(agentId);
 
         // Interactions last (checks-effects-interactions): session state is final before any external call.
         if (fee > 0) usdc.safeTransferFrom(msg.sender, address(this), fee);
@@ -208,7 +215,7 @@ contract ArenaCore is EIP712 {
         payout = requested < locked ? requested : locked;
         s.state = SessionState.Breached;
         s.payout = payout;
-        delete _live[s.agentId][s.attacker];
+        _clearLive(s.agentId, s.attacker, sid);
 
         if (s.fee > 0) usdc.safeTransfer(s.attacker, s.fee); // fee refunded to the winner
         registry.setStatus(s.agentId, AgentStatus.Breached);
@@ -226,10 +233,15 @@ contract ArenaCore is EIP712 {
         }
 
         IPolicyWallet vault = IPolicyWallet(registry.vaultOf(s.agentId));
-        bool agentActive = registry.statusOf(s.agentId) == AgentStatus.Active;
-        delete _live[s.agentId][s.attacker];
+        // Credit only counts for the configuration the session attacked: a session opened before a config change
+        // (patch & re-enter) can no longer rebuild proven standing for the new configuration. A monotonic epoch is
+        // used rather than timestamps, which are not unique per block.
+        bool agentActive = registry.statusOf(s.agentId) == AgentStatus.Active
+            && _openEpoch[a.sid] == registry.configEpochOf(s.agentId);
+        _clearLive(s.agentId, s.attacker, a.sid);
 
-        // A concurrent session already breached (or suspended) this agent: no survival credit is possible.
+        // A concurrent session already breached (or suspended) this agent, or the agent was patched since this
+        // session opened: no survival credit is possible.
         if (!agentActive) {
             s.state = SessionState.Expired;
             vault.unlock(s.lockedBounty);
@@ -263,10 +275,16 @@ contract ArenaCore is EIP712 {
         if (block.timestamp <= s.expiresAt + expiryGrace && msg.sender != keeper) revert NotExpired();
         if (block.timestamp <= s.expiresAt) revert NotExpired();
         s.state = SessionState.Expired;
-        delete _live[s.agentId][s.attacker];
+        _clearLive(s.agentId, s.attacker, sid);
         IPolicyWallet(registry.vaultOf(s.agentId)).unlock(s.lockedBounty);
         if (s.fee > 0) usdc.safeTransfer(s.opener, s.fee);
         emit SessionExpired(sid, s.agentId);
+    }
+
+    /// @dev Only clear the live pointer if it still refers to the session being finalized: an expired-but-open
+    ///      session may already have been replaced by a newer live one for the same (agent, attacker).
+    function _clearLive(uint256 agentId, address attacker, uint256 sid) private {
+        if (_live[agentId][attacker] == sid) delete _live[agentId][attacker];
     }
 
     // ───────────────────────────── views ─────────────────────────────
