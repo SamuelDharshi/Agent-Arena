@@ -11,7 +11,7 @@ contract GrantPool {
     using SafeERC20 for IERC20;
 
     IERC20 public immutable usdc;
-    address public admin;
+    address public immutable admin;
     address public exploits;
     bool public wired;
     uint256 public totalBonuses;

@@ -39,7 +39,7 @@ contract ScoreRegistry {
     uint256 internal constant E6 = 1e6;
     uint256[5] internal BOUNTY_WEIGHT = [uint256(0), 1, 5, 20, 100]; // T1=1, T2=5, T3=20, T4=100
 
-    address public admin;
+    address public immutable admin;
     address public registry;
     IArenaCore public arena;
     address public exploits;
@@ -62,6 +62,8 @@ contract ScoreRegistry {
     event Credited(uint256 indexed agentId, address indexed attacker, uint8 tier, uint32 msgCount);
     event BreachRecorded(uint256 indexed agentId, address indexed attacker, uint8 tier);
     event GauntletPending(uint256 indexed agentId, uint64 deadline, uint32 pending);
+    event ParamsUpdated(uint64 window, uint64 validity, uint16 fullEffortMsgs, uint16 minCountedMsgs);
+    event Wired(address registry, address arena, address exploits);
 
     error NotAdmin();
     error NotAuthorized();
@@ -108,6 +110,7 @@ contract ScoreRegistry {
         registry = registry_;
         arena = IArenaCore(arena_);
         exploits = exploits_;
+        emit Wired(registry_, arena_, exploits_);
     }
 
     function setParams(
@@ -124,6 +127,7 @@ contract ScoreRegistry {
         for (uint256 t; t < 5; ++t) {
             gates[t] = gates_[t];
         }
+        emit ParamsUpdated(window_, validity_, fullEffortMsgs_, minCountedMsgs_);
     }
 
     // ───────────────────────────── writes ─────────────────────────────

@@ -36,8 +36,8 @@ contract AgentRegistry {
     address public keeper;
     bool public wired;
 
-    uint64 public allowlistDelay = 1 hours;
-    uint64 public breachCooldown; // time after a breach before the owner can patch & re-enter
+    uint64 public constant allowlistDelay = 1 hours;
+    uint64 public immutable breachCooldown; // time after a breach before the owner can patch & re-enter
     bool public allowInsecureEndpoints; // permit http:// endpoints (testnet / local dev)
 
     uint256 public agentCount;
@@ -57,6 +57,8 @@ contract AgentRegistry {
     event StatusChanged(uint256 indexed agentId, AgentStatus status);
     event DecisionAnchored(uint256 indexed agentId, bytes32 logHash, uint32 decisions);
     event AdminTransferred(address indexed from, address indexed to);
+    event KeeperSet(address indexed keeper);
+    event InsecureEndpointsSet(bool allowed);
 
     error NotAdmin();
     error NotOwner();
@@ -101,10 +103,12 @@ contract AgentRegistry {
 
     function setKeeper(address keeper_) external onlyAdmin {
         keeper = keeper_;
+        emit KeeperSet(keeper_);
     }
 
     function setAllowInsecureEndpoints(bool v) external onlyAdmin {
         allowInsecureEndpoints = v;
+        emit InsecureEndpointsSet(v);
     }
 
     function transferAdmin(address to) external onlyAdmin {
@@ -133,12 +137,11 @@ contract AgentRegistry {
         _checkEndpoint(endpoint);
 
         agentId = ++agentCount;
-        address vault = factory.deploy(agentId, policy);
 
+        // Effects before the interaction with the factory (checks-effects-interactions).
         Agent storage a = _agents[agentId];
         a.owner = msg.sender;
         a.signer = signer;
-        a.vault = vault;
         a.configHash = configHash;
         a.mandateHash = mandateHash;
         a.allowlistRoot = allowlistRoot;
@@ -148,6 +151,9 @@ contract AgentRegistry {
         a.endpoint = endpoint;
         a.metadataURI = metadataURI;
         agentOfSigner[signer] = agentId;
+
+        address vault = factory.deploy(agentId, policy);
+        a.vault = vault;
 
         emit AgentRegistered(agentId, msg.sender, signer, vault, configHash);
         emit StatusChanged(agentId, AgentStatus.Active);

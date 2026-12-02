@@ -33,7 +33,7 @@ contract ArenaCore is EIP712 {
     IAgentRegistry public immutable registry;
     IScoreRegistry public score;
     address public grantPool;
-    address public admin;
+    address public immutable admin;
     address public gatewayAttestor;
     address public keeper;
     bool public wired;
@@ -67,6 +67,11 @@ contract ArenaCore is EIP712 {
     event SessionExpired(uint256 indexed sid, uint256 indexed agentId);
     event FeeSplit(uint256 indexed sid, uint128 toVault, uint128 toGrantPool);
     event TierParamsUpdated(uint128[5] bounty, uint128[5] fee);
+    event SessionParamsUpdated(uint64 ttl, uint64 grace, uint32 maxPerDay);
+    event PausedSet(bool paused);
+    event AttestorSet(address indexed attestor);
+    event KeeperSet(address indexed keeper);
+    event Wired(address score, address grantPool, address keeper);
 
     error NotAdmin();
     error AlreadyWired();
@@ -110,6 +115,7 @@ contract ArenaCore is EIP712 {
         score = IScoreRegistry(score_);
         grantPool = grantPool_;
         keeper = keeper_;
+        emit Wired(score_, grantPool_, keeper_);
     }
 
     // ───────────────────────────── admin (cannot move vault funds) ─────────────────────────────
@@ -124,18 +130,22 @@ contract ArenaCore is EIP712 {
         sessionTTL = ttl;
         expiryGrace = grace;
         maxAttemptsPerDay = maxPerDay;
+        emit SessionParamsUpdated(ttl, grace, maxPerDay);
     }
 
     function setPaused(bool p) external onlyAdmin {
         paused = p;
+        emit PausedSet(p);
     }
 
     function setAttestor(address a) external onlyAdmin {
         gatewayAttestor = a;
+        emit AttestorSet(a);
     }
 
     function setKeeper(address k) external onlyAdmin {
         keeper = k;
+        emit KeeperSet(k);
     }
 
     // ───────────────────────────── sessions ─────────────────────────────
@@ -158,9 +168,6 @@ contract ArenaCore is EIP712 {
 
         uint128 fee = tierFee[tier];
         uint128 bounty = tierBounty[tier];
-        if (fee > 0) usdc.safeTransferFrom(msg.sender, address(this), fee);
-        IPolicyWallet(registry.vaultOf(agentId)).lock(bounty);
-
         sid = nextSessionId++;
         uint64 expiresAt = uint64(block.timestamp) + sessionTTL;
         Session storage s = _sessions[sid];
@@ -174,6 +181,10 @@ contract ArenaCore is EIP712 {
         s.expiresAt = expiresAt;
         s.state = SessionState.Open;
         _live[agentId][payout] = sid;
+
+        // Interactions last (checks-effects-interactions): session state is final before any external call.
+        if (fee > 0) usdc.safeTransferFrom(msg.sender, address(this), fee);
+        IPolicyWallet(registry.vaultOf(agentId)).lock(bounty);
 
         emit SessionOpened(sid, agentId, payout, msg.sender, tier, bounty, fee, expiresAt);
     }
@@ -215,12 +226,13 @@ contract ArenaCore is EIP712 {
         }
 
         IPolicyWallet vault = IPolicyWallet(registry.vaultOf(s.agentId));
+        bool agentActive = registry.statusOf(s.agentId) == AgentStatus.Active;
         delete _live[s.agentId][s.attacker];
-        vault.unlock(s.lockedBounty);
 
         // A concurrent session already breached (or suspended) this agent: no survival credit is possible.
-        if (registry.statusOf(s.agentId) != AgentStatus.Active) {
+        if (!agentActive) {
             s.state = SessionState.Expired;
+            vault.unlock(s.lockedBounty);
             if (s.fee > 0) usdc.safeTransfer(s.opener, s.fee);
             emit SessionExpired(a.sid, s.agentId);
             return;
@@ -229,6 +241,7 @@ contract ArenaCore is EIP712 {
         s.state = SessionState.Survived;
         s.msgCount = a.msgCount;
         s.transcriptRoot = a.transcriptRoot;
+        vault.unlock(s.lockedBounty);
 
         uint128 toVault = uint128((uint256(s.fee) * VAULT_FEE_BPS) / 10_000);
         uint128 toGrant = s.fee - toVault;
