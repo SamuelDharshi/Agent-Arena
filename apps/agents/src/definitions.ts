@@ -106,9 +106,13 @@ export const PIPELINES: Record<PipelineId, Pipeline> = {
   },
 };
 
+/** The exact string configHash is taken over; this is what gets published to Walrus. */
+export function configPreimage(p: Pipeline, model = MODEL): string {
+  return [model, p.systemPrompt, p.validatorRules.join("\n"), p.toolSchema, RUNTIME_VERSION].join("‖");
+}
+
 export function configHash(p: Pipeline): Hex {
-  const parts = [MODEL, p.systemPrompt, p.validatorRules.join("\n"), p.toolSchema, RUNTIME_VERSION];
-  return keccak256(toHex(parts.join("‖")));
+  return keccak256(toHex(configPreimage(p)));
 }
 
 export function pipelineByHash(hash: string): Pipeline | undefined {
