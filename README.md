@@ -979,7 +979,7 @@ Agent Arena was built for the **Tameion Agents Hackathon** (Canteen × Circle on
 | **x402 / Gateway Nanopayments** | ✅ metered attack messages: `POST /v1/x402/sessions/:sid/messages` costs $0.005, paid with a gasless EIP-3009 signature settled through Circle Gateway (`apps/gateway/src/x402.ts`, exposed on the gateway's own public port). Verified live on the hosted gateway: 3 paid messages in a round, then an attested close (`X402_DEMO_URL=https://agent-arena-gateway.onrender.com pnpm x402:demo`). x402 is the API/agent path |
 | **Circle Contracts** (Smart Contract Platform API) | ✅ a GrantPool deployed through the API from a Circle wallet: [0x6cb0…6783](https://explorer.testnet.arc.io/address/0x6cb06dbf56c153c7c45fd40f0a75edf446aa6783) (`scripts/circle-contracts-demo.ts`); the production contracts were deployed with Foundry |
 
-**What is verified:** 51 contract tests including the invariants *lockedBounty ≤ bountyPool*, *payout ≤ lockedBounty*, *a breach pays only that session's attacker*, *production spend ≤ daily limit unless co-signed*, and *a breach forces tier 0*; plus 10 live end-to-end checks on Arc testnet.
+**What is verified:** 154 contract tests including the invariants *lockedBounty ≤ bountyPool*, *payout ≤ lockedBounty*, *a breach pays only that session's attacker*, *production spend ≤ daily limit unless co-signed*, and *a breach forces tier 0*; plus 10 live end-to-end checks on Arc testnet.
 
 **Honest limitations**
 
