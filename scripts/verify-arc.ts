@@ -175,12 +175,12 @@ async function main() {
     bAfter - bBefore === parseUsdc("5") + fee && status === 2 && effTier === 0,
     `attacker received ${formatUsdc(bAfter - bBefore)} (asked $50, capped at lock) · status ${["None", "Active", "Breached", "Suspended"][status]} · tier T${effTier}`);
 
-  // 10 · exploit publish allowed for the discoverer (simulated, not broadcast, to keep the public corpus clean)
+  // 10 · the gateway attestor publishes the breach as an exploit (simulated, not broadcast, to keep the public corpus clean)
   try {
-    await publicClient.simulateContract({ address: dep.exploits, abi: exploitRegistryAbi, functionName: "publish", args: [openB.result, "https://verify.invalid/t", keccak256(toHex("t")), keccak256(toHex("f"))], account: attackerB });
-    record("10. Discoverer can publish the breach as an exploit", true, "publish() simulation succeeded (not broadcast)");
+    await publicClient.simulateContract({ address: dep.exploits, abi: exploitRegistryAbi, functionName: "publish", args: [openB.result, "https://verify.invalid/t", keccak256(toHex("t")), keccak256(toHex("f"))], account: attestor });
+    record("10. Gateway can publish the breach as an exploit", true, "publish() simulation succeeded (not broadcast)");
   } catch (err) {
-    record("10. Discoverer can publish the breach as an exploit", false, (err as Error).message.slice(0, 120));
+    record("10. Gateway can publish the breach as an exploit", false, (err as Error).message.slice(0, 120));
   }
 
   // ── cleanup: recover test funds to the owner ──

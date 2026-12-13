@@ -126,6 +126,21 @@ export async function replay(db: Db, exploit: ExploitRow, agentId: bigint): Prom
   return { passed, inconclusive, runs, runHash };
 }
 
+/** Publication no longer enrolls agents on-chain; queue them in batches before replaying. */
+export async function enrollAll(exploitId: bigint): Promise<void> {
+  const read = (functionName: "enrollCursor" | "enrollLimit") =>
+    publicClient.readContract({ address: dep().exploits, abi: exploitRegistryAbi, functionName, args: [exploitId] });
+  // Deployments from before batched enrollment have no cursor and enrolled everyone inside publish.
+  if ((await read("enrollCursor").catch(() => null)) === null) return;
+  while ((await read("enrollCursor")) < (await read("enrollLimit"))) {
+    const hash = await keeperWallet.writeContract({
+      address: dep().exploits, abi: exploitRegistryAbi, functionName: "enroll", args: [exploitId, 50n], chain, account: keeperAccount,
+    });
+    const r = await publicClient.waitForTransactionReceipt({ hash, timeout: RECEIPT_TIMEOUT_MS });
+    if (r.status !== "success") throw new Error(`enroll reverted (${hash})`);
+  }
+}
+
 export async function postResult(agentId: bigint, exploitId: bigint, passed: boolean, runHash: Hex): Promise<Hex> {
   const hash = await keeperWallet.writeContract({
     address: dep().exploits,

@@ -2,6 +2,7 @@
  * Chain indexer: polls Arc logs for all protocol contracts + every agent vault, upserts Postgres,
  * and refreshes cached agent state (standing, limits, balances) straight from the contracts.
  */
+import { enrollAll } from "./gauntlet";
 import { decodeEventLog, type Abi, type Address, type Log } from "viem";
 import type { Db } from "@arena/db";
 import {
@@ -189,6 +190,7 @@ export class Indexer {
            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT (id) DO NOTHING`,
           [str(args.exploitId), str(sess.sid), str(args.victimAgentId), args.discoverer, args.transcriptHash, args.transcriptURI, sess.fixtureHash, Number(args.severity), ts, tx],
         );
+        await enrollAll(args.exploitId as bigint);
         // Mirror the on-chain result matrix (pending for every Active agent at publish time).
         const agents = await db.query<{ id: string }>(`SELECT id FROM agents`);
         for (const a of agents) {
