@@ -1,4 +1,5 @@
 "use client";
+import { WalrusVerify } from "@/components/WalrusVerify";
 import Link from "next/link";
 import { useState } from "react";
 import { formatUsdc } from "@arena/shared";
@@ -46,6 +47,8 @@ export default function AgentPage({ params }: { params: { id: string } }) {
           {a.status === 1 ? `Attack — up to ${formatUsdc(free)} at risk` : a.status === 2 ? "Breached — awaiting patch" : "Suspended — awaiting patch"}
         </Link>
       </div>
+
+      <WalrusVerify kind="config" subjectId={a.id} expectedHash={a.config_hash} title="Prompt and rules (from Walrus, checked against configHash)" />
 
       {gauntletDeadline > 0 && (
         <div className="rounded-lg border border-[#ff4fd8]/40 bg-accent/10 px-4 py-2 text-sm text-black">

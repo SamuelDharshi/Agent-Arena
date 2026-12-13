@@ -12,7 +12,11 @@ for (const f of [".env", profile ? `.env.${profile}` : null]) {
     for (const [k, v] of Object.entries(parse(readFileSync(join(root, f))))) if (v !== "") merged[k] = v;
   }
 }
+const chainId = process.env.NEXT_PUBLIC_CHAIN_ID || merged.ARC_CHAIN_ID || "5042002";
+const evidenceFile = join(root, "deployments", `${chainId}.evidence.json`);
+const evidence = existsSync(evidenceFile) ? JSON.parse(readFileSync(evidenceFile, "utf8")) : {};
 const env = {
+  NEXT_PUBLIC_EVIDENCE_ANCHOR: process.env.NEXT_PUBLIC_EVIDENCE_ANCHOR || evidence.anchor || "",
   NEXT_PUBLIC_GATEWAY_URL: process.env.NEXT_PUBLIC_GATEWAY_URL || merged.NEXT_PUBLIC_GATEWAY_URL || "http://localhost:8787",
   NEXT_PUBLIC_CHAIN_ID: process.env.NEXT_PUBLIC_CHAIN_ID || merged.ARC_CHAIN_ID || "5042002",
   NEXT_PUBLIC_RPC_URL: process.env.NEXT_PUBLIC_RPC_URL || merged.ARC_RPC_URL || "https://rpc.testnet.arc.io",

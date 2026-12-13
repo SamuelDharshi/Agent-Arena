@@ -649,6 +649,39 @@ All addresses are also in [deployments/5042002.json](deployments/5042002.json). 
 
 ---
 
+## Arc + Walrus (in progress)
+
+The goal: every attack transcript, exploit and agent config is stored on Walrus testnet through [Morse](https://morsecms.xyz), and its blob ID and hash are anchored on Arc, so anyone can check them without trusting us.
+
+> **Current state (13 Dec 2026): no data has been stored on Walrus yet.** Blob uploads to Walrus testnet kept failing (upload relay errors and timeouts, public publisher timeouts and rate limits), while Sui transactions and aggregator reads worked. The publishing and verification code below is typechecked but has not run end to end.
+
+**Deployed on Arc testnet (chain 5042002)**
+
+| Contract | Address | What it does |
+|---|---|---|
+| `EvidenceAnchor` | [`0x150850cf59c770b84373ce10d547f6c6de64e4bc`](https://explorer.testnet.arc.io/address/0x150850cf59c770b84373ce10d547f6c6de64e4bc) | Append-only record of (kind, subject, Walrus blob ID, content hash). Only the publisher can write. |
+| `ExploitUnlock` | [`0xe1da020801d16e97a8851a1677aebea25ca8203f`](https://explorer.testnet.arc.io/address/0xe1da020801d16e97a8851a1677aebea25ca8203f) | USDC payment for early access to an exploit: 60% discoverer, 30% victim bounty pool, 10% GrantPool. |
+
+**Created on Sui testnet:** Morse publication [`0x65427e15…8b3a8`](https://suiscan.xyz/testnet/object/0x65427e1597f50178d5925e90721999486e415180ee253d70b0316ba96c08b3a8) with collections `agents`, `sessions`, `exploits` and `decisions` ([deployments/walrus.testnet.json](deployments/walrus.testnet.json)).
+
+**Code**
+
+- [contracts/src/EvidenceAnchor.sol](contracts/src/EvidenceAnchor.sol) and [ExploitUnlock.sol](contracts/src/ExploitUnlock.sol), tested in [contracts/test/Evidence.t.sol](contracts/test/Evidence.t.sol)
+- [packages/evidence](packages/evidence): upload through Morse, anchor on Arc, read back and compare hashes
+- [apps/web/components/WalrusVerify.tsx](apps/web/components/WalrusVerify.tsx): in-browser check on the agent and exploit pages
+
+**Run it** (needs a Sui testnet key with SUI and WAL in `MORSE_PRIVATE_KEY`, kept in your local env file)
+
+```bash
+pnpm --filter @arena/evidence get-wal
+ARENA_ENV=testnet pnpm --filter @arena/evidence configs   # publish agent configs
+ARENA_ENV=testnet pnpm --filter @arena/evidence worker    # publish closed sessions
+```
+
+**Not built yet:** refusing survival credit without a stored blob, encryption of early-access exploits (so there is no buy button), and a public run with real blob IDs.
+
+---
+
 ## 12. How we use the ecosystem — Arc, Circle and Canteen
 
 <p align="center">
