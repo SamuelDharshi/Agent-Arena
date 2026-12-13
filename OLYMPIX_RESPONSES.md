@@ -38,4 +38,4 @@ Your run: 232 of 354 mutants killed (66%), 122 survived.
 
 We added 37 tests in `contracts/test/Mutation.t.sol`, mainly for events, access control, reentrancy guards and scoring arithmetic. No contract code changed for those tests; the mutants were generated from the scanned code.
 
-Re-running your 122 survivors against the new tests: at least 113 are now killed. Seven of the others make no observable difference in behaviour (six are `memory`/`storage` swaps on values that are only read, and one changes which of an attacker's credits is picked without changing the result).
+Re-running your 122 survivors against the new tests: 115 are now killed. The other seven make no observable difference in behaviour (six are `memory`/`storage` swaps on values that are only read, and one changes which of an attacker's credits is picked without changing the result).
