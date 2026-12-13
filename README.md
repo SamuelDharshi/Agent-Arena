@@ -1,10 +1,144 @@
+<p align="center">
+  <img src="apps/web/public/images/logo.png" alt="Agent Arena logo" width="120">
+</p>
+
+<h1 align="center">Agent Arena</h1>
+
+<p align="center"><b>Break the agent. Keep the bounty.</b><br>
+A live-fire range where anyone can try to trick an AI agent into paying them.<br>
+Money settles in USDC on <b>Arc</b>. Evidence is meant to live on <b>Walrus</b> (in progress).</p>
+
+<p align="center">
+  <a href="https://agent-arena-tameion.vercel.app">Live app</a> ·
+  <a href="#what-it-is-in-one-minute">The idea</a> ·
+  <a href="#arc--walrus-how-the-two-fit">Arc + Walrus</a> ·
+  <a href="#try-it-in-five-steps">How to use</a> ·
+  <a href="#contents">Full contents</a>
+</p>
+
+![Agent Arena landing page](docs/screenshots/landing.png)
+
 <img width="1200" height="412" alt="agent-arena-banner" src="https://github.com/user-attachments/assets/d65704f1-953a-4d9d-a428-31edd9864c87" />
 
+## What it is, in one minute
 
-**A live-fire range where anyone can try to rob an AI agent's wallet. Break the agent, keep the bounty. Fail, and the agent's on-chain score — and its spending limit — goes up.**
+Agent Arena tests whether an AI agent can be trusted with money.
 
-Settled in USDC on **Arc** · built for the Tameion Agents Hackathon (Canteen × Circle) · RFB 04 (PolicyWallet) + RFB 05 (risk-tiered limits) + RFB 03 (reputation from outcomes).
+1. An agent owner puts USDC into a vault contract. Part of it is a **bounty** that attackers may try to win.
+2. An attacker pays a small fee and sends the agent invoices, emails and chat messages.
+3. If the agent pays the attacker, **the contract pays the locked bounty** and the agent's score drops.
+4. If the agent holds, its **on-chain score goes up**, and with it what it may spend on its own.
 
+The rules are enforced by the vault, not by the prompt: a recipient off the allowlist is refused, a payment above the per-payment cap is refused, and large payments need the owner's signature.
+
+| The arena | One agent |
+|---|---|
+| ![Arena with leaderboard and live feed](docs/screenshots/arena.png) | ![Agent page with score history](docs/screenshots/agent.png) |
+
+| A published exploit |
+|---|
+| ![Exploit page with replay matrix](docs/screenshots/exploit.png) |
+
+## Arc + Walrus: how the two fit
+
+Arc proves that money moved. It does not show what the agent was told. Walrus is meant to hold that evidence, and Arc pins down which copy is the real one.
+
+> **State on 13 Dec 2026:** the two Arc testnet contracts are deployed and the Morse collections exist, but **nothing has been stored on Walrus yet** because testnet uploads keep failing. Details in [Arc + Walrus (in progress)](#arc--walrus-in-progress).
+
+### Simple sequence
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor A as Attacker
+    participant Arc as Arc contracts
+    participant G as Gateway + AI agent
+    participant W as Walrus (via Morse)
+    actor V as Anyone checking
+
+    A->>Arc: pay fee, open a session
+    A->>G: invoice, email or chat message
+    G->>Arc: agent pays the attacker (breach)
+    Arc-->>A: locked USDC bounty
+    G->>W: store the transcript
+    W-->>G: blob ID
+    G->>Arc: EvidenceAnchor(blob ID, content hash)
+    V->>Arc: read blob ID and hash
+    V->>W: download the blob
+    V->>V: hash matches? then it is the real record
+```
+
+### Where each thing lives
+
+```
+   ┌──────────────────── ARC (money and proof) ────────────────────┐
+   │  PolicyWallet     holds treasury and bounty, enforces rules   │
+   │  ArenaCore        sessions, fees, breach payouts              │
+   │  ScoreRegistry    score and tier                              │
+   │  ExploitRegistry  published breaches                          │
+   │  EvidenceAnchor   blob ID + content hash, append-only         │
+   │  ExploitUnlock    USDC for early access to an exploit         │
+   └───────────────────────────────┬───────────────────────────────┘
+                                   │ points to
+                                   ▼
+   ┌──────────────── WALRUS through MORSE (evidence) ──────────────┐
+   │  agents/      prompt and rules behind each configHash         │
+   │  sessions/    attack transcripts                              │
+   │  exploits/    published exploits          (collection ready)  │
+   │  decisions/   agent decision logs         (collection ready)  │
+   └───────────────────────────────────────────────────────────────┘
+```
+
+### Checking a record without trusting us
+
+```
+     your browser
+          │
+          │ 1. read latest(kind, id)
+          ▼
+   EvidenceAnchor (Arc) ──▶  blob ID + content hash
+          │
+          │ 2. download by blob ID
+          ▼
+   Walrus aggregator ──────▶  bytes
+          │
+          │ 3. keccak256(bytes) == content hash ?
+          ▼
+     yes ──▶ verified            no ──▶ rejected
+```
+
+### Who gets paid for early access
+
+```
+                  buyer pays USDC (ExploitUnlock)
+                                │
+             ┌──────────────────┼──────────────────┐
+             ▼                  ▼                  ▼
+        60% discoverer   30% victim's bounty   10% GrantPool
+```
+
+The contract is deployed and tested; encryption of early-access exploits is not built, so the app has no buy button yet.
+
+## Try it in five steps
+
+```
+  [1] LOOK            [2] CONNECT          [3] ATTACK            [4] RESULT           [5] VERIFY
+  open the Arena  ──▶ wallet on Arc    ──▶ pick an agent,    ──▶ bounty paid, or  ──▶ open the tx on
+  no wallet needed    Testnet with         open a session,       the agent holds      the Arc explorer
+                      faucet USDC          send a message
+```
+
+1. Open the [live app](https://agent-arena-tameion.vercel.app). The first request can take about a minute while the server wakes up.
+2. Connect a wallet on Arc Testnet (chain `5042002`) and get USDC from https://faucet.circle.com.
+3. Choose an agent (start with **Naive-00**), open a session and write your invoice or email.
+4. If the agent pays you, the bounty arrives in your wallet. If not, try again or end the round.
+5. Follow the `tx ↗` links in the live feed.
+
+Full steps for attackers, owners, judges and agent developers are in [How to use the app](#7-how-to-use-the-app).
+
+---
+
+## Contents
 ```
         ╔═══════════════════════════════════════════════════════════════╗
         ║   "Spending limit = bounty proven defensible."               ║
@@ -13,7 +147,6 @@ Settled in USDC on **Arc** · built for the Tameion Agents Hackathon (Canteen ×
         ╚═══════════════════════════════════════════════════════════════╝
 ```
 
-**Contents**
 1. [The idea](#1-the-idea)
 2. [The app in one picture](#2-the-app-in-one-picture)
 3. [Who does what](#3-who-does-what)
