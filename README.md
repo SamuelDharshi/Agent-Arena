@@ -43,7 +43,7 @@ The rules are enforced by the vault, not by the prompt: a recipient off the allo
 
 Arc proves that money moved. It does not show what the agent was told. Walrus is meant to hold that evidence, and Arc pins down which copy is the real one.
 
-> **State on 13 Dec 2026:** the two Arc testnet contracts are deployed and the Morse collections exist, but **nothing has been stored on Walrus yet** because testnet uploads keep failing. Details in [Arc + Walrus (in progress)](#arc--walrus-in-progress).
+> **State on 13 Dec 2026:** Naive-00's full prompt and rules are on Walrus testnet, listed in Morse and anchored on Arc. Open [its agent page](https://agent-arena-tameion.vercel.app/agent/5) and press **Verify on Walrus**. The blob is **not certified** on Sui (testnet confirmations fell short of quorum), so Walrus does not guarantee how long it stays. Details in [Arc + Walrus (in progress)](#arc--walrus-in-progress).
 
 ### Simple sequence
 
@@ -786,7 +786,16 @@ All addresses are also in [deployments/5042002.json](deployments/5042002.json). 
 
 The goal: every attack transcript, exploit and agent config is stored on Walrus testnet through [Morse](https://morsecms.xyz), and its blob ID and hash are anchored on Arc, so anyone can check them without trusting us.
 
-> **Current state (13 Dec 2026): no data has been stored on Walrus yet.** Blob uploads to Walrus testnet kept failing (upload relay errors and timeouts, public publisher timeouts and rate limits), while Sui transactions and aggregator reads worked. The publishing and verification code below is typechecked but has not run end to end.
+> **Current state (13 Dec 2026): one record is live end to end; it is not certified.** Uploads time out in the client although the data reaches the storage nodes, and certification gets 54 of 99 node confirmations, short of quorum. Transcripts and exploits are not stored yet, and the publishing worker does not yet recover from the timeout; the record below was completed by hand.
+
+**The live record (Naive-00's config)**
+
+| | |
+|---|---|
+| Walrus blob ID | [`WRwYB0Krm_LOu2ibOICfSNQ7eFOr7gLyoixr3SeR4gE`](https://aggregator.walrus-testnet.walrus.space/v1/blobs/WRwYB0Krm_LOu2ibOICfSNQ7eFOr7gLyoixr3SeR4gE) |
+| Check | `keccak256(blob)` = `0x397231b1284cf0cf2de3aafd406ea99342869c7a7b79376278cc9306750107a8` = the agent's on-chain `configHash` |
+| Morse entry | collection `agents`, entry `0` ([transaction](https://suiscan.xyz/testnet/tx/9Mz1GbH7QaEko1oHk6s7w5HQnUBCUwFBrpYm1bBVMgkL)) |
+| Arc anchor | [transaction](https://explorer.testnet.arc.io/tx/0xcd1a9b919c7750a2baa3ad1df9064c84b06f2d31fe75885c4f7c37230c04592c) |
 
 **Deployed on Arc testnet (chain 5042002)**
 
@@ -811,7 +820,7 @@ ARENA_ENV=testnet pnpm --filter @arena/evidence configs   # publish agent config
 ARENA_ENV=testnet pnpm --filter @arena/evidence worker    # publish closed sessions
 ```
 
-**Not built yet:** refusing survival credit without a stored blob, encryption of early-access exploits (so there is no buy button), and a public run with real blob IDs.
+**Not built yet:** refusing survival credit without a stored blob, encryption of early-access exploits (so there is no buy button), and stored attack transcripts.
 
 ---
 

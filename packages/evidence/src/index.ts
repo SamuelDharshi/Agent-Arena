@@ -75,7 +75,7 @@ async function upload(bytes: Uint8Array): Promise<{ blobId: string; blobObjectId
   const walrus = new WalrusClient({
     network: "testnet", suiClient: client, uploadRelay: { host: UPLOAD_RELAY, sendTip: { max: 10_000 } },
   });
-  const r = await walrus.writeBlob({ blob: bytes, deletable: false, epochs: EPOCHS, signer: keypair });
+  const r = await walrus.writeBlob({ blob: bytes, deletable: true, epochs: EPOCHS, signer: keypair });
   return { blobId: r.blobId, blobObjectId: String(r.blobObject.id) };
 }
 
