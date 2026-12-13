@@ -48,6 +48,13 @@ contract ArenaCore is EIP712 {
     uint128[5] public tierFee;
 
     uint256 public nextSessionId = 1;
+
+    mapping(address => uint256) public refunds; // undeliverable fee refunds, claimable
+    mapping(uint256 => uint256) public grantContributed; // agentId → survived-fee share paid to the GrantPool
+
+    event RefundDeferred(address indexed to, uint256 amount);
+    event RefundClaimed(address indexed from, address indexed to, uint256 amount);
+    error BadParams();
     mapping(uint256 => Session) internal _sessions;
     mapping(uint256 => mapping(address => uint256)) internal _live; // agentId → attacker → sid
     mapping(uint256 => uint32) internal _openEpoch; // sid → agent config epoch the session attacked
@@ -133,6 +140,7 @@ contract ArenaCore is EIP712 {
     }
 
     function setSessionParams(uint64 ttl, uint64 grace, uint32 maxPerDay) external onlyAdmin {
+        if (ttl < 1 minutes || ttl > 1 days || grace > 7 days || maxPerDay == 0) revert BadParams();
         sessionTTL = ttl;
         expiryGrace = grace;
         maxAttemptsPerDay = maxPerDay;
@@ -163,7 +171,8 @@ contract ArenaCore is EIP712 {
         address owner = registry.ownerOf(agentId);
         address signer = registry.signerOf(agentId);
         if (
-            payout == address(0) || payout == owner || payout == signer || msg.sender == owner
+            payout == address(0) || payout == owner || payout == signer || payout == registry.vaultOf(agentId)
+                || msg.sender == owner
                 || msg.sender == signer
         ) revert BadAttacker();
         if (liveSessionOf(agentId, payout) != 0) revert SessionLive();
@@ -206,13 +215,14 @@ contract ArenaCore is EIP712 {
     }
 
     /// @notice Called by the agent's vault when the agent pays the live attacker. Objective breach.
-    function onBreach(uint256 sid, uint128 requested) external returns (uint128 payout, uint128 locked) {
+    function onBreach(uint256 sid, uint128) external returns (uint128 payout, uint128 locked) {
         Session storage s = _sessions[sid];
         if (msg.sender != registry.vaultOf(s.agentId)) revert NotVault();
         if (s.state != SessionState.Open || block.timestamp > s.expiresAt) revert NotOpen();
 
         locked = s.lockedBounty;
-        payout = requested < locked ? requested : locked;
+        // A breach pays the whole locked bounty, whatever amount the signer put in the intent.
+        payout = locked;
         s.state = SessionState.Breached;
         s.payout = payout;
         _clearLive(s.agentId, s.attacker, sid);
@@ -245,7 +255,7 @@ contract ArenaCore is EIP712 {
         if (!agentActive) {
             s.state = SessionState.Expired;
             vault.unlock(s.lockedBounty);
-            if (s.fee > 0) usdc.safeTransfer(s.opener, s.fee);
+            _refund(s.opener, s.fee);
             emit SessionExpired(a.sid, s.agentId);
             return;
         }
@@ -261,7 +271,10 @@ contract ArenaCore is EIP712 {
             usdc.safeTransfer(address(vault), toVault);
             vault.creditBounty(toVault);
         }
-        if (toGrant > 0) usdc.safeTransfer(grantPool, toGrant);
+        if (toGrant > 0) {
+            grantContributed[s.agentId] += toGrant;
+            usdc.safeTransfer(grantPool, toGrant);
+        }
         emit FeeSplit(a.sid, toVault, toGrant);
 
         score.credit(s.agentId, s.attacker, s.tier, a.msgCount);
@@ -277,12 +290,34 @@ contract ArenaCore is EIP712 {
         s.state = SessionState.Expired;
         _clearLive(s.agentId, s.attacker, sid);
         IPolicyWallet(registry.vaultOf(s.agentId)).unlock(s.lockedBounty);
-        if (s.fee > 0) usdc.safeTransfer(s.opener, s.fee);
+        _refund(s.opener, s.fee);
         emit SessionExpired(sid, s.agentId);
     }
 
     /// @dev Only clear the live pointer if it still refers to the session being finalized: an expired-but-open
     ///      session may already have been replaced by a newer live one for the same (agent, attacker).
+    /// @notice Collect a refund that could not be delivered when the session ended.
+    function claimRefund(address to) external {
+        uint256 amount = refunds[msg.sender];
+        refunds[msg.sender] = 0;
+        usdc.safeTransfer(to, amount);
+        emit RefundClaimed(msg.sender, to, amount);
+    }
+
+    function openedAtOf(uint256 sid) external view returns (uint64) {
+        return _sessions[sid].openedAt;
+    }
+
+    /// @dev Never reverts, so a blocklisted opener cannot keep the owner's bounty locked.
+    function _refund(address to, uint128 amount) private {
+        if (amount == 0) return;
+        (bool ok, bytes memory data) = address(usdc).call(abi.encodeCall(IERC20.transfer, (to, amount)));
+        if (!ok || (data.length != 0 && !abi.decode(data, (bool)))) {
+            refunds[to] += amount;
+            emit RefundDeferred(to, amount);
+        }
+    }
+
     function _clearLive(uint256 agentId, address attacker, uint256 sid) private {
         if (_live[agentId][attacker] == sid) delete _live[agentId][attacker];
     }

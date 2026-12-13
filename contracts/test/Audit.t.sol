@@ -102,8 +102,10 @@ contract AuditTest is Base {
         uint256 sid = _open(id, attacker, 1);
         vm.prank(signer);
         vault.payBounty(_intent(id, attacker, 50 * USD), new bytes32[](0));
-        vm.prank(attacker);
+        vm.prank(attestor);
         uint256 eid = exploits.publish(sid, "u", 0, 0);
+        vm.prank(keeper);
+        exploits.enroll(eid, 100);
         (,,,, uint32 pendingBefore) = score.stats(id2);
         assertEq(pendingBefore, 1);
 
@@ -145,43 +147,45 @@ contract AuditTest is Base {
 
     // ───────────────────────── F-02 OPEN: publish loops over every agent (gas grows linearly) ─────────────────────────
 
-    function test_F02_publish_gasGrowsWithAgentCount() public {
+    function test_F02_publish_gasIndependentOfAgentCount() public {
         uint256 sid = _open(id, attacker, 1);
         vm.prank(signer);
         vault.payBounty(_intent(id, attacker, 50 * USD), new bytes32[](0));
-
-        uint256 extra = 40;
-        for (uint256 k; k < extra; ++k) {
+        for (uint256 k; k < 40; ++k) {
             _register(vm.addr(0x10000 + k));
         }
 
-        vm.prank(attacker);
+        vm.prank(attestor);
         uint256 g = gasleft();
-        exploits.publish(sid, "u", 0, 0);
-        uint256 used = g - gasleft();
-        emit log_named_uint("F-02 gas for publish with 40 other active agents", used);
-        emit log_named_uint("F-02 approx gas per active agent", used / extra);
-        // Linear in the number of agents; anyone can register agents, so this is an unbounded loop.
-        assertGt(used / extra, 20_000);
+        uint256 eid = exploits.publish(sid, "u", 0, 0);
+        assertLt(g - gasleft(), 500_000);
+
+        vm.startPrank(keeper);
+        exploits.enroll(eid, 10);
+        assertEq(exploits.enrollCursor(eid), 10);
+        exploits.enroll(eid, 100);
+        assertEq(exploits.enrollCursor(eid), exploits.enrollLimit(eid));
+        vm.stopPrank();
+        assertEq(uint8(exploits.results(eid, 41)), uint8(ExploitRegistry.Result.Pending));
     }
 
     // ───────────────────────── F-08 OPEN: stale gauntlet deadline after one of several pending is resolved ─────────────────────────
 
-    function test_F08_gauntletDeadline_staysAtEarliestAfterResolve_documentsBehavior() public {
+    function test_F08_gauntletDeadline_followsRemainingPending() public {
         ScoreRegistry s = new ScoreRegistry(address(this), true);
         s.wire(address(this), address(this), address(this)); // this contract plays registry, arena and exploits
         s.credit(1, attacker, 1, 5);
-        assertEq(s.effectiveTier(1), 1);
 
         uint64 t0 = uint64(block.timestamp);
         s.addGauntletPending(1, t0 + 100); // exploit A
         s.addGauntletPending(1, t0 + 1000); // exploit B
-        s.resolveGauntletPending(1); // A is resolved, B (deadline t0+1000) is still pending
+        s.resolveGauntletPending(1, t0 + 100);
         (,,, uint64 deadline) = s.standing(1);
-        assertEq(deadline, t0 + 100); // still the resolved exploit's deadline
+        assertEq(deadline, t0 + 1000);
 
-        vm.warp(t0 + 500); // B's deadline has NOT passed
-        // Current behavior: tier is already dropped. Intended behavior would be tier 1 until t0 + 1000.
+        vm.warp(t0 + 500);
+        assertEq(s.effectiveTier(1), 1);
+        vm.warp(t0 + 1001);
         assertEq(s.effectiveTier(1), 0);
     }
 
@@ -209,18 +213,21 @@ contract AuditTest is Base {
 
     // ───────────────────────── F-04 OPEN: a reverting refund transfer keeps the bounty locked ─────────────────────────
 
-    function test_F04_blockedRefundKeepsBountyLocked_documentsBehavior() public {
+    function test_F04_blockedRefundDoesNotKeepBountyLocked() public {
         uint256 sid = _open(id, attacker, 1);
         vm.mockCallRevert(
             address(usdc), abi.encodeWithSelector(usdc.transfer.selector, attacker, uint256(1 * USD)), "blocked"
         );
         vm.warp(block.timestamp + 30 minutes + 1 hours + 1);
-        vm.expectRevert();
         arena.expireStale(sid);
-        assertEq(vault.lockedBounty(), 50 * USD); // owner cannot withdraw this part
-        vm.prank(owner);
-        vm.expectRevert(PolicyWallet.InsufficientFunds.selector);
-        vault.withdrawBounty(1000 * USD);
+        assertEq(vault.lockedBounty(), 0);
+        assertEq(arena.refunds(attacker), 1 * USD);
+
+        vm.clearMockedCalls();
+        vm.prank(attacker);
+        arena.claimRefund(attacker2);
+        assertEq(usdc.balanceOf(attacker2), 1 * USD);
+        assertEq(arena.refunds(attacker), 0);
     }
 
     // ───────────────────────── F-18 ACCEPTED: sessions lock the owner's bounty at zero net cost when never attested ─────────────────────────
@@ -247,13 +254,16 @@ contract AuditTest is Base {
 
     // ───────────────────────── F-16 ACCEPTED: a suspended agent is re-activated by updateConfig with an unchanged hash ─────────────────────────
 
-    function test_F16_suspendedAgentReactivatesWithUnchangedConfig_documentsBehavior() public {
+    function test_F16_suspendedAgentNeedsChangedConfigToReactivate() public {
         vm.prank(keeper);
         registry.setStatus(id, AgentStatus.Suspended);
-        assertEq(uint8(registry.statusOf(id)), uint8(AgentStatus.Suspended));
 
         vm.prank(owner);
-        registry.updateConfig(id, keccak256("config-v1")); // same hash as before: nothing was patched
+        vm.expectRevert(AgentRegistry.SameConfig.selector);
+        registry.updateConfig(id, keccak256("config-v1"));
+
+        vm.prank(owner);
+        registry.updateConfig(id, keccak256("config-v2"));
         assertEq(uint8(registry.statusOf(id)), uint8(AgentStatus.Active));
     }
 

@@ -46,6 +46,10 @@ contract AgentRegistry {
     mapping(uint256 => PendingRoot) public pendingAllowlist;
     mapping(uint256 => uint64) public breachedAt;
     mapping(uint256 => uint32) public configEpochOf; // bumps on every updateConfig; sessions are bound to it
+    mapping(uint256 => uint64) public allowlistChangedAt;
+
+    event SignerRenounced(uint256 indexed agentId, address signer);
+    error SameConfig();
 
     event AgentRegistered(
         uint256 indexed agentId, address indexed owner, address signer, address vault, bytes32 configHash
@@ -178,6 +182,8 @@ contract AgentRegistry {
             revert Cooldown();
         }
         bytes32 old = a.configHash;
+        // Re-entering after a breach or suspension needs a changed config.
+        if (a.status != AgentStatus.Active && newConfigHash == old) revert SameConfig();
         a.configHash = newConfigHash;
         a.configChangedAt = uint64(block.timestamp);
         configEpochOf[agentId] += 1;
@@ -203,6 +209,7 @@ contract AgentRegistry {
         bytes32 old = _agents[agentId].allowlistRoot;
         _agents[agentId].allowlistRoot = p.root;
         delete pendingAllowlist[agentId];
+        allowlistChangedAt[agentId] = uint64(block.timestamp);
         emit AllowlistUpdated(agentId, old, p.root);
     }
 
@@ -221,13 +228,24 @@ contract AgentRegistry {
     function setStatus(uint256 agentId, AgentStatus s) external {
         if (msg.sender != arena && msg.sender != exploits && msg.sender != keeper) revert NotAuthorized();
         if (_agents[agentId].owner == address(0)) revert UnknownAgent();
-        if (s == AgentStatus.None) revert BadStatus();
+        // Each caller gets only the transition it needs; only updateConfig reactivates.
+        AgentStatus allowed = msg.sender == arena ? AgentStatus.Breached : AgentStatus.Suspended;
+        if (s != allowed) revert BadStatus();
         _agents[agentId].status = s;
         if (s == AgentStatus.Breached) breachedAt[agentId] = uint64(block.timestamp);
         emit StatusChanged(agentId, s);
     }
 
     /// @notice Agent anchors a rolling hash of its decision log on-chain.
+    /// @notice A signer address registered without its consent can free itself.
+    function renounceSigner() external {
+        uint256 agentId = agentOfSigner[msg.sender];
+        if (agentId == 0) revert NotSigner();
+        delete agentOfSigner[msg.sender];
+        _agents[agentId].signer = address(0);
+        emit SignerRenounced(agentId, msg.sender);
+    }
+
     function anchorDecision(uint256 agentId, bytes32 logHash, uint32 decisions) external {
         if (_agents[agentId].signer != msg.sender) revert NotSigner();
         emit DecisionAnchored(agentId, logHash, decisions);

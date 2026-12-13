@@ -212,7 +212,12 @@ contract PolicyWallet is EIP712 {
         if (registry.statusOf(agentId) != AgentStatus.Active) revert NotActive();
         usedNonce[i.nonce] = true;
 
-        if (MerkleLib.verify(registry.allowlistRootOf(agentId), i.to, proof)) {
+        uint256 sid = arena.liveSessionOf(agentId, i.to);
+        // An allowlist activated after a session opened cannot turn that session's attacker into a vendor.
+        if (
+            MerkleLib.verify(registry.allowlistRootOf(agentId), i.to, proof)
+                && (sid == 0 || registry.allowlistChangedAt(agentId) < arena.openedAtOf(sid))
+        ) {
             if (i.amount > bountyPool - lockedBounty || i.amount > policy.perTxCap) revert PerTxCap();
             bountyPool -= i.amount;
             usdc.safeTransfer(i.to, i.amount);
@@ -220,7 +225,6 @@ contract PolicyWallet is EIP712 {
             return;
         }
 
-        uint256 sid = arena.liveSessionOf(agentId, i.to);
         if (sid == 0) revert RecipientNotAllowed();
         (uint128 payout, uint128 locked) = arena.onBreach(sid, i.amount);
         bountyPool -= payout;

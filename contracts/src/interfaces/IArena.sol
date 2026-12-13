@@ -4,6 +4,7 @@ pragma solidity 0.8.24;
 import {AgentStatus, Policy} from "../libs/Types.sol";
 
 interface IAgentRegistry {
+    function allowlistChangedAt(uint256 agentId) external view returns (uint64);
     function ownerOf(uint256 agentId) external view returns (address);
     function signerOf(uint256 agentId) external view returns (address);
     function vaultOf(uint256 agentId) external view returns (address);
@@ -34,6 +35,7 @@ interface IArenaCore {
     function onBreach(uint256 sid, uint128 requested) external returns (uint128 payout, uint128 locked);
     function tierBountyOf(uint8 tier) external view returns (uint128);
     function gatewayAttestor() external view returns (address);
+    function openedAtOf(uint256 sid) external view returns (uint64);
 }
 
 interface IScoreRegistry {
@@ -41,7 +43,7 @@ interface IScoreRegistry {
     function onBreach(uint256 agentId, address attacker, uint8 tier) external;
     function onConfigChange(uint256 agentId) external;
     function addGauntletPending(uint256 agentId, uint64 deadline) external;
-    function resolveGauntletPending(uint256 agentId) external;
+    function resolveGauntletPending(uint256 agentId, uint64 deadline) external;
     function onGauntletFail(uint256 agentId) external;
     function effectiveTier(uint256 agentId) external view returns (uint8);
     function dailyLimit(uint256 agentId) external view returns (uint128);

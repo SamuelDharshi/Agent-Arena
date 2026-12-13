@@ -92,8 +92,8 @@ contract ArenaTest is Base {
         Intent memory i = _intent(id, attacker, 10 * USD);
         vm.prank(signer);
         vault.payBounty(i, new bytes32[](0));
-        assertEq(vault.bountyPool(), 990 * USD);
-        assertEq(vault.lockedBounty(), 0); // rest of the lock released
+        assertEq(vault.bountyPool(), 750 * USD); // the full tier-2 lock, not the 10 the signer asked for
+        assertEq(vault.lockedBounty(), 0);
     }
 
     function test_breach_onlyLiveSessionAttacker() public {
@@ -241,6 +241,7 @@ contract ArenaTest is Base {
         _survive(id2, attacker2, 1, 10);
         assertEq(score.effectiveTier(id2), 1);
 
+        _survive(id, attacker2, 1, 10); // pays 0.3 USDC into the pool, which caps this agent's bonuses
         uint256 sid = _open(id, attacker, 1);
         vm.prank(signer);
         vault.payBounty(_intent(id, attacker, 50 * USD), new bytes32[](0));
@@ -250,7 +251,9 @@ contract ArenaTest is Base {
         vm.prank(attestor);
         uint256 eid = exploits.publish(sid, "https://gw/t/1", keccak256("t"), keccak256("f"));
         assertEq(eid, 1);
-        assertEq(usdc.balanceOf(attacker), 51 * USD + 5 * USD); // bounty + fee refund + 10% bonus
+        assertEq(usdc.balanceOf(attacker), 51 * USD + 0.3e6); // bounty + fee refund + capped bonus
+        vm.prank(keeper);
+        exploits.enroll(eid, 100);
         assertEq(uint8(exploits.results(eid, id2)), uint8(ExploitRegistry.Result.Pending));
 
         // still tiered until deadline passes
@@ -275,8 +278,10 @@ contract ArenaTest is Base {
         uint256 sid = _open(id, attacker, 1);
         vm.prank(signer);
         vault.payBounty(_intent(id, attacker, 50 * USD), new bytes32[](0));
-        vm.prank(attacker);
+        vm.prank(attestor);
         uint256 eid = exploits.publish(sid, "u", 0, 0);
+        vm.prank(keeper);
+        exploits.enroll(eid, 100);
 
         vm.prank(keeper);
         exploits.postGauntletResult(id2, eid, true, keccak256("run"));

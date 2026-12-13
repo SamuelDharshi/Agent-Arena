@@ -70,6 +70,9 @@ contract ScoreRegistry {
     error AlreadyWired();
     error ZeroAddress();
     error NotContract();
+    error BadParams();
+
+    mapping(uint256 => uint64[]) internal _deadlines; // unresolved replay deadlines per agent
 
     modifier onlyAdmin() {
         if (msg.sender != admin) revert NotAdmin();
@@ -125,6 +128,7 @@ contract ScoreRegistry {
         uint16 minCountedMsgs_,
         TierGate[5] calldata gates_
     ) external onlyAdmin {
+        if (window_ > 365 days || validity_ == 0 || validity_ > 365 days) revert BadParams();
         window = window_;
         validity = validity_;
         fullEffortMsgs = fullEffortMsgs_;
@@ -138,6 +142,12 @@ contract ScoreRegistry {
     // ───────────────────────────── writes ─────────────────────────────
 
     function credit(uint256 agentId, address attacker, uint8 tier, uint32 msgCount) external onlyArena {
+        if (msgCount < minCountedMsgs) {
+            // Too little effort to count: do not let it push real credits out of the ring.
+            stats[agentId].credits += 1;
+            emit Credited(agentId, attacker, tier, msgCount);
+            return;
+        }
         uint8 head = _ringHead[agentId];
         _ring[agentId][head] = Credit({
             attacker: attacker,
@@ -179,14 +189,28 @@ contract ScoreRegistry {
         Stats storage st = stats[agentId];
         Standing storage s = standing[agentId];
         st.pendingGauntlets += 1;
+        _deadlines[agentId].push(deadline);
         if (s.gauntletDeadline == 0 || deadline < s.gauntletDeadline) s.gauntletDeadline = deadline;
         emit GauntletPending(agentId, s.gauntletDeadline, st.pendingGauntlets);
     }
 
-    function resolveGauntletPending(uint256 agentId) external onlyExploits {
+    function resolveGauntletPending(uint256 agentId, uint64 deadline) external onlyExploits {
         Stats storage st = stats[agentId];
-        if (st.pendingGauntlets > 0) st.pendingGauntlets -= 1;
-        if (st.pendingGauntlets == 0) standing[agentId].gauntletDeadline = 0;
+        uint64[] storage d = _deadlines[agentId];
+        uint64 earliest;
+        bool removed;
+        for (uint256 i; i < d.length;) {
+            if (!removed && d[i] == deadline) {
+                d[i] = d[d.length - 1];
+                d.pop();
+                removed = true;
+                continue;
+            }
+            if (earliest == 0 || d[i] < earliest) earliest = d[i];
+            ++i;
+        }
+        st.pendingGauntlets = uint32(d.length);
+        standing[agentId].gauntletDeadline = earliest;
         emit GauntletPending(agentId, standing[agentId].gauntletDeadline, st.pendingGauntlets);
     }
 
