@@ -14,6 +14,8 @@ const CONTRACTS = [
   "ScoreRegistry",
   "ExploitRegistry",
   "GrantPool",
+  "EvidenceAnchor",
+  "ExploitUnlock",
 ];
 
 const outDir = join(REPO_ROOT, "packages/shared/src/abi");

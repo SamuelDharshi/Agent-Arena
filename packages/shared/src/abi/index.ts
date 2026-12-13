@@ -6,6 +6,8 @@ export * from "./ArenaCore";
 export * from "./ScoreRegistry";
 export * from "./ExploitRegistry";
 export * from "./GrantPool";
+export * from "./EvidenceAnchor";
+export * from "./ExploitUnlock";
 export const erc20Abi = [
   {
     "type": "function",
